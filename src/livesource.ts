@@ -81,7 +81,7 @@ function inline(text: string): string {
       if (end > index) {
         const body = tokens.splice(index + 1, end - index);
         const close = body.pop()!;
-        return tok(`${mark(esc(token.raw))}<${name}${tagStyle(token.raw)}>${render(body)}</${name}>${mark(esc(close.raw))}`);
+        return `${concealed(token.raw)}<${name}${tagStyle(token.raw)}>${render(body)}</${name}>${concealed(close.raw)}`;
       }
     }
     const t = token as Tokens.Generic;

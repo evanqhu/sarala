@@ -68,7 +68,8 @@ for (const source of [
   applyMarkerVisibility(el, source, source.indexOf("article") + 2);
   assert(!el.querySelector(".md-on"), "click inside underline keeps tags hidden");
   applyMarkerVisibility(el, source, source.toLowerCase().indexOf("<u>") + 1);
-  assert(!!el.querySelector(".md-on > u"), "underline delimiter remains editable");
+  assert(!el.querySelector(".md-on"), "underline tags stay hidden at the delimiter");
+  assert(el.textContent === source, "hidden HTML delimiters survive editing");
 }
 {
   const el = host();

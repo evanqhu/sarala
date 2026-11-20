@@ -160,6 +160,13 @@
 html, body, #root { height: 100%; margin: 0; }
 body { font-family: var(--font-ui); }
 
+/* Keep desktop chrome anchored when a trackpad gesture reaches a pane edge. */
+html:has(.app.is-tauri),
+body:has(.app.is-tauri) {
+  overflow: clip;
+  overscroll-behavior: none;
+}
+
 .app {
   display: flex;
   flex-direction: column;

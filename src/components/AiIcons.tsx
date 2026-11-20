@@ -40,6 +40,7 @@ const PATHS: Record<string, string> = {
   chat: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
   diff: '<path d="M8 4v10M3 9h10M13 19h8"/><circle cx="18" cy="8" r="3"/>',
   // The dev-only mock agent (real agents use their logos, below).
+  "agent-pi": '<path d="M4 7h16M8 7v8c0 2-1 3-3 3m11-11v9c0 2 2 3 4 1"/>',
   "agent-mock": '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7 15h10"/>',
 };
 

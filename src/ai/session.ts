@@ -314,6 +314,7 @@ const SIGN_IN_HINT = /(log ?in|sign ?in|auth|unauthori[sz]ed|credential|token|\b
 function describeFailure(agent: AgentId, exit: RunExit, parserError: string | null): string {
   const tail = exit.stderr?.trim().split("\n").filter(Boolean).slice(-3).join(" ") ?? "";
   let msg = parserError || tail || `${agentInfo(agent).label} exited with code ${exit.code ?? "?"}.`;
+  if (agent === "pi") return "Pi could not finish. Check your Pi version, model and provider authentication in your terminal.";
   if (SIGN_IN_HINT.test(msg)) {
     msg += agent === "claude-code"
       ? " Sign in from Settings > AI, or if you use your own API endpoint, check that ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN (or ANTHROPIC_API_KEY) are set in the env block of ~/.claude/settings.json."
@@ -367,7 +368,12 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
   const snap = takeSnapshot(doc.blocks);
   const decisions = rt.decisions;
   rt.decisions = [];
-  const prompt = turnPrompt({
+  const prompt = agent === "pi" ? [
+    "You are a Markdown writing assistant. Answer briefly. If proposing edits, put the full revised Markdown after a line containing only <sarala-revision> and end it with a line containing only </sarala-revision>. Do not wrap the revision in a code fence. If no change is requested, omit the revision entirely.",
+    `Document: ${fileName()}\n${snapshotText(snap)}`,
+    serializeReferences(refs, snap),
+    `Request: ${request.trim()}`,
+  ].join("\n\n") : turnPrompt({
     name: fileName(),
     resumed: rt.sessionId !== null,
     decisions,
@@ -385,6 +391,8 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
 
   const parser = createParser(agent);
   let text = "";
+  let piOutput = "";
+  const revisionStart = "\n<sarala-revision>\n";
   let parserError: string | null = null;
   // Stream text reaches the transcript at most once per frame: a CLI can
   // print hundreds of tiny deltas a second, and each update re-renders the
@@ -405,6 +413,11 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
 
   const finish = (exit: RunExit) => {
     cancelAnimationFrame(frame);
+    if (agent === "pi") {
+      const revision = /(?:^|\n)<sarala-revision>\n([\s\S]*?)\n<\/sarala-revision>\s*$/.exec(piOutput);
+      text = piOutput.split(/(?:^|\n)<sarala-revision>(?:\n|$)/, 1)[0].trimEnd();
+      exit = { ...exit, document: !parserError && exit.code === 0 ? revision?.[1] ?? null : null };
+    }
     flush();
     runtime.handle = null;
     if (!chats[id]) return; // chat closed while running
@@ -453,17 +466,24 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
   try {
     rt.handle = await runAgent({
       agent,
-      path: aiAgentPath(),
+      path: aiAgentPath(agent),
       workspaceId: rt.workspaceId,
       document: snapshotText(snap),
       prompt,
       sessionId: rt.sessionId,
-      model: aiModel(),
+      model: aiModel(agent),
     }, {
       onLine: (line) => {
         for (const ev of parser.feed(line)) {
           if (ev.kind === "text") {
-            text += ev.delta;
+            if (agent === "pi") {
+              piOutput += ev.delta;
+              const visible = (`\n${piOutput}`).split(revisionStart, 1)[0].slice(1);
+              // Hold back a partial marker so it never flashes in chat.
+              let suffix = Math.min(visible.length, revisionStart.length - 1);
+              while (suffix && !visible.endsWith(revisionStart.slice(0, suffix))) suffix--;
+              text = visible.slice(0, visible.length - suffix);
+            } else text += ev.delta;
             if (!frame) frame = requestAnimationFrame(flush);
           } else if (ev.kind === "activity") {
             const step = ev.label.replace(/…$/, "");

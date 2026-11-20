@@ -73,6 +73,7 @@ export const AGENTS: AgentInfo[] = [
       { label: "npm", command: "npm install -g @github/copilot", os: ALL, note: NODE },
     ],
   },
+  { id: "pi", label: "Pi", blurb: "Uses your Pi model and provider", url: "https://pi.dev/", install: [] },
   ...(DEV ? [{ id: "mock" as const, label: "Mock agent (dev only)", blurb: "Scripted, for development", install: [], url: "" }] : []),
 ];
 
@@ -88,9 +89,9 @@ export const [aiAgent, setAiAgentSig] = createSignal<AgentId>("claude-code");
 const [models, setModels] = createSignal<Partial<Record<AgentId, string>>>({});
 const [paths, setPaths] = createSignal<Partial<Record<AgentId, string>>>({});
 /** Model override for the current agent; empty means the CLI's default. */
-export const aiModel = () => models()[aiAgent()] ?? "";
+export const aiModel = (agent = aiAgent()) => models()[agent] ?? "";
 /** Binary path override for the current agent; empty means auto-detect. */
-export const aiAgentPath = () => paths()[aiAgent()] ?? "";
+export const aiAgentPath = (agent = aiAgent()) => paths()[agent] ?? "";
 export const agentPathFor = (id: AgentId) => paths()[id] ?? "";
 
 export const [aiPanelOpen, setAiPanelOpen] = createSignal(false);

@@ -99,7 +99,7 @@ function Diff(props: { before: string; after: string }) {
 type StatusTone = "ready" | "warn" | "off" | "unknown";
 
 const VENDOR: Record<AgentId, string> = {
-  "claude-code": "Anthropic", codex: "OpenAI", copilot: "GitHub", mock: "Development",
+  "claude-code": "Anthropic", codex: "OpenAI", copilot: "GitHub", pi: "Pi", mock: "Development",
 };
 
 /** "codex-cli 0.158.0" / "2.1.285 (Claude Code)" → "v0.158.0". */

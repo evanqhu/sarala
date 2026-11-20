@@ -168,8 +168,29 @@ export function copilotParser(): AgentParser {
   };
 }
 
+export function piParser(): AgentParser {
+  return {
+    feed(line) {
+      const event = parseLine(line);
+      if (event?.type === "message_update") {
+        const update = obj(event.assistantMessageEvent);
+        const delta = update?.type === "text_delta" ? str(update.delta) : null;
+        return delta ? [{ kind: "text", delta }] : [];
+      }
+      const message = obj(event?.message);
+      if (event?.type === "message_end" && message?.role === "assistant"
+          && (message.stopReason === "error" || message.stopReason === "aborted")) {
+        return [{ kind: "error", message: "Pi could not finish. Check the configured model and provider authentication in your terminal." }];
+      }
+      return [];
+    },
+  };
+}
+
 export function createParser(agent: AgentId): AgentParser {
   switch (agent) {
+    case "pi":
+      return piParser();
     case "codex":
       return codexParser();
     case "copilot":

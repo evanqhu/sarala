@@ -102,7 +102,7 @@ export function AiAgentStatus() {
         <span class="ai-set-path" title={status()!.path!}>{status()!.path}</span>
       </Show>
       <div class="ai-set-field">
-        <Show when={status()?.installed && aiAgent() !== "mock"}>
+        <Show when={status()?.installed && aiAgent() !== "mock" && aiAgent() !== "pi"}>
           <Show
             when={!login.running()}
             fallback={<button class="ghost-btn" onClick={login.cancel}>Cancel sign-in</button>}

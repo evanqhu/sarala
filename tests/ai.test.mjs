@@ -99,6 +99,18 @@ test("Copilot CLI: errors, session id, deltas vs whole messages", () => {
   assert.ok(events.some((e) => e.kind === "session" && e.id === "c30000ea-5896-40d2-be0c-8f542f7bf371"));
 });
 
+test("Pi streams text once and hides raw provider errors", () => {
+  const events = feedAll(agents.createParser("pi"), [
+    { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Hello" } },
+    { type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "hidden" } },
+    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Hello" }] } },
+    { type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage: "private details" } },
+  ]);
+  assert.deepEqual(events.map((e) => e.kind), ["text", "error"]);
+  assert.equal(events[0].delta, "Hello");
+  assert.ok(!events[1].message.includes("private details"));
+});
+
 test("createParser picks the right parser", () => {
   const codexLine = JSON.stringify({ type: "thread.started", thread_id: "t" });
   assert.deepEqual(agents.createParser("codex").feed(codexLine), [{ kind: "session", id: "t" }]);

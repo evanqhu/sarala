@@ -34,6 +34,7 @@ pub enum Agent {
     ClaudeCode,
     Codex,
     Copilot,
+    Pi,
 }
 
 impl Agent {
@@ -42,6 +43,7 @@ impl Agent {
             Agent::ClaudeCode => "claude",
             Agent::Codex => "codex",
             Agent::Copilot => "copilot",
+            Agent::Pi => "pi",
         }
     }
 
@@ -50,6 +52,7 @@ impl Agent {
             Agent::ClaudeCode => &["auth", "login"],
             Agent::Codex => &["login"],
             Agent::Copilot => &["login"],
+            Agent::Pi => &[],
         }
     }
 
@@ -108,6 +111,31 @@ impl Agent {
                     a.extend([s("-m"), s(m)]);
                 }
                 a.push(s(prompt));
+            }
+            Agent::Pi => {
+                // Pi file tools are not confined to cwd. Pass document text over
+                // stdin and let Sarala handle proposals instead.
+                a.extend(
+                    [
+                        "-p",
+                        "--mode",
+                        "json",
+                        "--no-session",
+                        "--no-tools",
+                        "--no-extensions",
+                        "--no-mcp",
+                        "--no-skills",
+                        "--no-prompt-templates",
+                        "--no-context-files",
+                        "--no-themes",
+                        "--no-approve",
+                        "--offline",
+                    ]
+                    .map(s),
+                );
+                if let Some(m) = model {
+                    a.extend([s("--model"), s(m)]);
+                }
             }
             Agent::Copilot => {
                 a.extend(["-p", prompt, "--output-format", "json"].map(s));
@@ -295,6 +323,7 @@ fn search_dirs() -> Vec<PathBuf> {
         for rel in [
             // Claude Code, Codex and Copilot native installers (all OSes).
             ".local/bin",
+            ".pi/agent/bin",
             ".npm-global/bin",
             ".bun/bin",
             ".volta/bin",
@@ -483,7 +512,7 @@ fn status_blocking(agent: Agent, override_path: Option<String>) -> AgentStatus {
             }
             None => (None, None),
         },
-        Agent::Copilot => (None, None),
+        Agent::Copilot | Agent::Pi => (None, None),
     };
     AgentStatus {
         installed: true,
@@ -646,12 +675,23 @@ fn spawn_streaming(
     request_id: String,
     mut cmd: Command,
     doc: Option<PathBuf>,
+    input: Option<String>,
+    hide_stderr: bool,
 ) -> Result<(), String> {
+    if input.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start the agent: {e}"))?;
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(input.as_bytes());
+        });
+    }
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let child = Arc::new(Mutex::new(child));
@@ -666,6 +706,9 @@ fn spawn_streaming(
         thread::spawn(move || {
             let Some(err) = stderr else { return };
             for line in BufReader::new(err).lines().map_while(Result::ok) {
+                if hide_stderr {
+                    continue;
+                }
                 let mut t = tail.lock().unwrap();
                 t.push(line);
                 if t.len() > 40 {
@@ -767,7 +810,10 @@ pub fn ai_agent_run(
                 .arg(serde_json::json!({ "apiKeyHelper": helper }).to_string());
         }
     }
-    spawn_streaming(app, &runs, request_id, cmd, Some(doc_path))
+    let input = (agent == Agent::Pi).then_some(prompt);
+    let edited_doc = (agent != Agent::Pi).then_some(doc_path);
+    let hide_stderr = agent == Agent::Pi;
+    spawn_streaming(app, &runs, request_id, cmd, edited_doc, input, hide_stderr)
 }
 
 /// Run the CLI's own sign-in (it opens the provider's OAuth page in the
@@ -783,8 +829,11 @@ pub fn ai_agent_login(
     let bin = resolve(agent, path.as_deref())
         .ok_or_else(|| format!("`{}` was not found.", agent.binary()))?;
     let mut cmd = base_command(&bin);
+    if agent == Agent::Pi {
+        return Err("Configure Pi authentication in your terminal.".into());
+    }
     cmd.args(agent.login_args());
-    spawn_streaming(app, &runs, request_id, cmd, None)
+    spawn_streaming(app, &runs, request_id, cmd, None, None, false)
 }
 
 #[tauri::command]
@@ -871,6 +920,26 @@ mod tests {
                 s.installed, s.path, s.version, s.signed_in, s.account
             );
         }
+    }
+
+    #[test]
+    fn pi_args_disable_tools_and_keep_prompt_out_of_argv() {
+        let args = Agent::Pi.run_args("document text", Some("old-session"), Some("vendor/model"));
+        for flag in [
+            "--no-tools",
+            "--no-extensions",
+            "--no-mcp",
+            "--no-session",
+            "--no-context-files",
+        ] {
+            assert!(args.iter().any(|arg| arg == flag));
+        }
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["--model", "vendor/model"]));
+        assert!(!args
+            .iter()
+            .any(|arg| arg == "document text" || arg == "old-session"));
     }
 
     #[test]

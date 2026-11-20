@@ -244,7 +244,7 @@ const OVERSCAN = 12;
 export default function Sidebar(props: Props) {
   const [activeHeading, setActiveHeading] = createSignal(-1);
   const [filter, setFilter] = createSignal("");
-  const [recentOpen, setRecentOpen] = createSignal(getSetting("recentOpen", true));
+  const [recentOpen, setRecentOpen] = createSignal(false);
   const [treeSort, setTreeSort] = createSignal<TreeSort>(getSetting("treeSort", "name"));
   const [sortMenu, setSortMenu] = createSignal<{ x: number; y: number } | null>(null);
   const chooseSort = (id: TreeSort) => { setTreeSort(id); void setSetting("treeSort", id); setSortMenu(null); };
@@ -668,7 +668,7 @@ export default function Sidebar(props: Props) {
               <button
                 class="side-sec-toggle"
                 aria-expanded={recentOpen()}
-                onClick={() => { setRecentOpen(!recentOpen()); void setSetting("recentOpen", !recentOpen()); }}
+                onClick={() => setRecentOpen((open) => !open)}
               >
                 <Chevron open={recentOpen()} />
                 <span>Recent</span>

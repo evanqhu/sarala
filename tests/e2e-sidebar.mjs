@@ -183,6 +183,8 @@ check(
 );
 
 // --- #2 Recent disambiguation ---
+check(await page.locator(".side-recent").count() === 0, "Recent starts collapsed");
+await page.locator(".side-sec-toggle").first().click();
 const recentTitles = await page.locator(".side-recent .tree-item").evaluateAll(
   (els) => els.map((e) => e.getAttribute("title")),
 );

@@ -86,16 +86,15 @@ export function AiAgentStatus() {
     const s = status();
     if (status.loading) return "Checking…";
     if (!isTauri && aiAgent() !== "mock") return "Agent CLIs are only available in the desktop app.";
-    if (!s?.installed) return "Not found on this computer.";
-    const version = s.version ? `${s.version}` : "Installed";
-    if (s.signedIn === true) return `${version}. Signed in${s.account ? ` as ${s.account}` : ""}.`;
-    if (s.signedIn === false) return `${version}. Not signed in.`;
-    return `${version}. Sign in if the first request fails.`;
+    if (!s) return "Status unavailable.";
+    if (!s.installed) return "Not found on this computer.";
+    const state = s.signedIn === false ? "Sign in required" : "Ready";
+    return [state, s.version, s.account].filter(Boolean).join(" · ");
   };
 
   return (
     <div class="ai-set-key">
-      <span class="ai-set-status" classList={{ ok: status()?.signedIn === true }}>{summary()}</span>
+      <span class="ai-set-status" title="Ready reflects local availability; it does not test the provider connection." classList={{ ok: !status.loading && !!status()?.installed && status()?.signedIn !== false }}>{summary()}</span>
       <Show when={status() && !status()!.installed && installMethods(agentInfo(aiAgent()))[0]}>
         {(m) => <code class="ai-set-install">{m().command}</code>}
       </Show>

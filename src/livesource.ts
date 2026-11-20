@@ -243,7 +243,8 @@ function styleFlatSource(src: string): string {
     const inner = lines.slice(1, -1);
     const open = `<span class="md-tok md-fence"><span class="md-mark">${esc(lines[0])}\n</span></span>`;
     const close = `<span class="md-tok md-fence"><span class="md-mark">${inner.length ? "\n" : ""}${esc(lines[lines.length - 1])}</span></span>`;
-    const body = inner.map((l) => `<span class="md-code-line">${esc(l)}</span>`).join("\n");
+    const lang = /^\s*(?:`{3,}|~{3,})[ \t]*([^\s`~]*)/.exec(lines[0])?.[1] ?? "";
+    const body = `<span class="shiki md-code-line">${styleCodeContent(inner.join("\n"), lang)}</span>`;
     return open + body + close;
   }
   const out: string[] = [];

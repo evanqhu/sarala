@@ -902,6 +902,11 @@ assert(!styleSource("| lone | row |").includes("md-table"),
     assert(el.textContent === src, `nested code roundtrip: ${JSON.stringify(src)}`);
     assert(el.querySelector(".md-layout-code"), "fenced and indented snippets both retain a code box");
   }
+  const fenced = "```sh\necho \"hello\"\n```";
+  const active = host();
+  active.innerHTML = styleSource(fenced);
+  assert(active.textContent === fenced, "active fenced code preserves its source");
+  assert(!!active.querySelector(".shiki span[style]"), "active fenced code retains syntax colors");
   setLiveCodeHighlighter(() => null);
   highlighter.dispose();
 }

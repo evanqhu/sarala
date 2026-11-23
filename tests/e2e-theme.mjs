@@ -250,6 +250,34 @@ const scheme = (id) => page.evaluate(async (id) => {
 check(await scheme("graphite") === "dark", "a dark theme declares color-scheme: dark");
 check(await scheme("sarala") !== "dark", "a light theme does not");
 
+// Exercise the AI Markdown styles with the same highlighted HTML as a reply.
+const themeResults = await page.evaluate(async () => {
+  const { THEMES, setTheme } = await import("/src/store.ts");
+  const { prepareHighlighting } = await import("/src/highlighter.ts");
+  const { renderMarkdown } = await import("/src/markdown.ts");
+  const markdown = "```java\nStudent() { this(\"未命名\", 0); }\n```";
+  await prepareHighlighting(markdown);
+  const reply = document.createElement("div");
+  reply.className = "ai-md";
+  reply.innerHTML = renderMarkdown(markdown);
+  document.querySelector(".app").append(reply);
+  const code = reply.querySelector("pre.shiki");
+  if (!code) throw new Error("Java code block was not highlighted");
+  const reference = document.createElement("pre");
+  reply.append(reference);
+  const results = [];
+  for (const theme of THEMES) {
+    setTheme(theme);
+    await new Promise(requestAnimationFrame);
+    results.push([theme, getComputedStyle(code).backgroundColor === getComputedStyle(reference).backgroundColor]);
+  }
+  reply.remove();
+  return results;
+});
+for (const [theme, matches] of themeResults) {
+  check(matches, `AI highlighted code uses the ${theme} code background`);
+}
+
 await browser.close();
 kill();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

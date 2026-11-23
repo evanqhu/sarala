@@ -352,6 +352,8 @@
 .ai-md h1, .ai-md h2, .ai-md h3, .ai-md h4 { font-size: 14px; margin: 12px 0 4px; }
 .ai-md code { font: 12px var(--font-mono); background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
 .ai-md pre { background: var(--code-bg); padding: 8px 10px; border-radius: 7px; overflow-x: auto; }
+/* Shiki emits an inline background. Use the active theme's code surface. */
+.ai-md pre.shiki { background: var(--code-bg) !important; }
 .ai-md pre code { background: none; padding: 0; }
 .ai-md a { color: var(--link); }
 /* Streaming caret at the end of the reply. */

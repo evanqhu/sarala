@@ -16,7 +16,7 @@ import {
 } from "solid-js";
 import { renderMarkdown } from "../markdown";
 import { isMac, openExternal } from "../platform";
-import { doc, fileName, stats } from "../store";
+import { assetEpoch, doc, fileName, stats } from "../store";
 import {
   AGENTS, agentInfo, aiEnabled, aiModel, aiPanelOpen, aiPanelWidth, clampAiPanel,
   saveAiPanelWidth, setAiEnabled, setAiPanelOpen, setAiPanelWidth, statusEpoch,
@@ -48,17 +48,19 @@ import { VoiceButton } from "./VoiceHud";
  * Rendered HTML of finished replies, so switching chats or reopening the panel
  * doesn't re-render a whole transcript. Small LRU; streaming text isn't cached.
  */
-const htmlCache = new Map<string, string>();
+const htmlCache = new Map<string, { epoch: number; html: string }>();
 function renderCached(text: string, cache: boolean): string {
-  const hit = htmlCache.get(text);
-  if (hit !== undefined) {
+  const epoch = assetEpoch();
+  const hit = cache ? htmlCache.get(text) : undefined;
+  if (hit?.epoch === epoch) {
     htmlCache.delete(text);
     htmlCache.set(text, hit); // most recently used last
-    return hit;
+    return hit.html;
   }
   const html = renderMarkdown(text);
   if (cache) {
-    htmlCache.set(text, html);
+    htmlCache.delete(text);
+    htmlCache.set(text, { epoch, html });
     if (htmlCache.size > 300) htmlCache.delete(htmlCache.keys().next().value!);
   }
   return html;

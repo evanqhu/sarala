@@ -184,6 +184,32 @@ const count = await panel.locator(".ai-tab").count();
 await panel.locator(".ai-tab").last().locator(".ai-tab-x").click();
 check((await panel.locator(".ai-tab").count()) === count - 1, "closing a chat removes its tab");
 
+// Hold the Java grammar until the reply has finished and its plain HTML is cached.
+let releaseJava;
+const javaReady = new Promise((resolve) => { releaseJava = resolve; });
+await page.route(/\/(?:java\.mjs|shiki_langs_java__mjs\.js)(?:\?|$)/, async (route) => {
+  await javaReady;
+  await route.continue();
+});
+await page.evaluate(async () => {
+  (await import("/src/store.ts")).setTheme("spectrum");
+  globalThis.__saralaMockReply = "```java\nclass Student { int age = 18; }\n```";
+});
+await input.fill("Show a Java example");
+await input.press("Enter");
+const javaReply = panel.locator(".ai-assistant:not(.streaming)", { hasText: "class Student" });
+try {
+  await javaReply.locator("pre code").waitFor({ timeout: 5000 });
+  check(await javaReply.locator("pre.shiki").count() === 0, "completed reply renders while its grammar is loading");
+} finally {
+  releaseJava();
+}
+const javaTokens = javaReply.locator("pre.shiki span[style*='--shiki-dark']");
+await javaTokens.first().waitFor({ timeout: 10000 });
+check(await javaTokens.evaluateAll((tokens) => new Set(tokens.map((token) => getComputedStyle(token).color)).size > 1),
+  "the completed reply gains distinct dark syntax colors when the grammar loads");
+await page.evaluate(() => { delete globalThis.__saralaMockReply; });
+
 // Close with the header button; the palette command reopens it.
 await panel.locator('button[aria-label="Close assistant"]').click();
 check(!(await panel.isVisible()), "panel closes");

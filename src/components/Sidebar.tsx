@@ -16,8 +16,11 @@ import {
 } from "../commands";
 import SearchPanel from "./SearchPanel";
 import { attachMenuKeyboard, keyboardMenuPoint } from "../menuKeyboard";
+import { startColumnResize } from "../columnResize";
 
 interface Props {
+  widthLimit: number;
+  drawer: boolean;
   tree: FileNode[];
   folderName: string | null;
   onOpenFolder: () => void;
@@ -318,18 +321,14 @@ export default function Sidebar(props: Props) {
   const counts = () => countTree(props.tree);
 
   /* --- width resize --- */
-  const startResize = (e: PointerEvent) => {
-    e.preventDefault();
-    const handle = e.currentTarget as HTMLElement;
-    handle.setPointerCapture(e.pointerId);
-    const onMove = (m: PointerEvent) => setSidebarWidth(clampSidebar(m.clientX));
-    const onUp = () => {
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
-      void setSetting("sidebarWidth", sidebarWidth());
-    };
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
+  const width = () => Math.min(sidebarWidth(), props.widthLimit);
+  const resize = (requested: number) => {
+    const next = Math.min(clampSidebar(requested), props.widthLimit);
+    if (next !== width()) setSidebarWidth(next);
+  };
+  const startResize = (event: PointerEvent) => {
+    const initialWidth = width();
+    startColumnResize(event, (delta) => resize(initialWidth + delta), () => void setSetting("sidebarWidth", sidebarWidth()));
   };
 
   /* --- flag Recent/Pinned entries whose file is gone --- */
@@ -556,23 +555,23 @@ export default function Sidebar(props: Props) {
 
   return (
     <aside
-      class="sidebar" id="workspace-sidebar" inert={!sidebarOpen()}
-      classList={{ collapsed: !sidebarOpen() }}
+      class="sidebar" id="workspace-sidebar" inert={!sidebarOpen()} tabIndex={props.drawer ? -1 : undefined}
+      classList={{ collapsed: !sidebarOpen(), "sidebar-drawer": props.drawer }}
       aria-hidden={!sidebarOpen()}
       style={{
-        width: `${sidebarWidth()}px`,
-        "margin-left": sidebarOpen() ? "0px" : `-${sidebarWidth()}px`,
+        width: `${width()}px`,
+        "margin-left": sidebarOpen() ? "0px" : `-${width()}px`,
       }}
     >
-      <div class="sidebar-resize" title="Drag or use arrow keys to resize" onPointerDown={startResize}
+      <Show when={!props.drawer}><div class="sidebar-resize" title="Drag or use arrow keys to resize" onPointerDown={startResize}
         role="separator" aria-label="Sidebar width" aria-orientation="vertical" tabIndex={0}
-        aria-valuenow={sidebarWidth()} aria-valuemin={clampSidebar(0)} aria-valuemax={clampSidebar(10000)}
+        aria-valuenow={width()} aria-valuemin={clampSidebar(0)} aria-valuemax={props.widthLimit}
         onKeyDown={(e) => {
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
           e.preventDefault();
-          const width = clampSidebar(sidebarWidth() + (e.key === "ArrowLeft" ? -10 : 10));
-          setSidebarWidth(width); void setSetting("sidebarWidth", width);
-        }} />
+          resize(width() + (e.key === "ArrowLeft" ? -10 : 10));
+          void setSetting("sidebarWidth", sidebarWidth());
+        }} /></Show>
 
       {/* macOS overlay title bar: the traffic lights float above this band. It
           used to be plain padding on .sidebar, which meant the strip beside the

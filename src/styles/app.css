@@ -239,7 +239,7 @@ body:has(.app.is-tauri) {
 /* The traffic lights sit above the sidebar, so this reserves nothing until the
    sidebar is collapsed and they would land on these controls instead. */
 .topbar-traffic { flex: none; width: 0; align-self: stretch; transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1); }
-.app.is-tauri.is-mac .sidebar.collapsed + .main .topbar-traffic { width: 72px; }
+.app.is-tauri.is-mac .sidebar:is(.collapsed, .sidebar-drawer) + .main .topbar-traffic { width: 72px; }
 /* The band the macOS traffic lights sit in. A real element rather than padding
    on .sidebar, so it can be a drag region — see Sidebar.tsx. */
 .side-traffic { flex: none; display: flex; height: 26px; }
@@ -416,7 +416,16 @@ body:has(.app.is-tauri) {
 
 /* ---------- body row (sidebar + main) ---------- */
 /* overflow:hidden clips the sidebar as it slides out past the left edge. */
-.body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.body { position: relative; display: flex; flex: 1; min-height: 0; overflow: hidden; }
+html.column-resizing, html.column-resizing * {
+  cursor: col-resize !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+.workspace-scrim {
+  position: absolute; inset: 0 var(--ai-rail-width) 0 0; z-index: 210;
+  padding: 0; border: 0; background: rgba(0, 0, 0, 0.24); cursor: default;
+}
 
 /* ---------- sidebar ---------- */
 .sidebar {
@@ -433,6 +442,12 @@ body:has(.app.is-tauri) {
 }
 /* Slid out of view — don't intercept clicks or drag-resize. */
 .sidebar.collapsed { pointer-events: none; }
+.body.assistant-open .sidebar:not(.sidebar-drawer) { transition: none; }
+.sidebar.sidebar-drawer {
+  position: absolute; inset: 0 auto 0 0; z-index: 230;
+  box-shadow: 12px 0 40px rgba(0, 0, 0, 0.18);
+}
+.sidebar.sidebar-drawer.collapsed { box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
 .sidebar-resize {
   position: absolute;
@@ -441,9 +456,10 @@ body:has(.app.is-tauri) {
   width: 6px;
   height: 100%;
   cursor: col-resize;
+  touch-action: none;
   z-index: 5;
 }
-.sidebar-resize:hover { background: var(--accent); opacity: 0.35; }
+.sidebar-resize:hover, .sidebar-resize.resizing { background: var(--accent); opacity: 0.35; }
 /* Independently-scrolling region. The scrollbar is a hairline that only
    materialises while the pointer is over the region — the panel reads as a
    clean column at rest, and the thumb never competes with the content. */
@@ -901,6 +917,13 @@ body:has(.app.is-tauri) {
   padding: 48px 80px 45vh;
 }
 @media (max-width: 720px) { .page { padding: 28px 22px 45vh; } }
+@media screen {
+  .app:not(.is-web) .main > .scroll { container: editor-column / inline-size; }
+  .app:not(.is-web) .main > .scroll .page { padding-inline: clamp(22px, 8cqi, 80px); }
+  @container editor-column (max-width: 720px) {
+    .app:not(.is-web) .main > .scroll .page { padding-top: 28px; }
+  }
+}
 
 .block { position: relative; }
 /* A placeholder (an unrendered block far from the viewport, see
@@ -3747,6 +3770,10 @@ body.tables-full .rendered table { width: 100%; }
   .document-header-actions .topbar-search { width: 28px; min-width: 28px; padding: 6px; }
   .document-header-actions .topbar-search-label, .document-header-actions .topbar-search .kbd { display: none; }
   .document-header-actions { gap: 5px; }
+}
+@container document-header (max-width: 420px) {
+  .app:not(.is-web) .document-header-actions .topfloat-sep { display: none; }
+  .app:not(.is-web) .view-toggle button { padding-inline: 8px; }
 }
 @media (hover: none) { .document-tab-close { opacity: 0.65; } }
 @media (prefers-reduced-motion: reduce) { .document-tab, .document-tab-close { transition: none; } }

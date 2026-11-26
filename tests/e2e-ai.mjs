@@ -299,6 +299,90 @@ check(await bare2.locator(".ai-install", { hasText: "Install an agent" }).isVisi
 check((await bare2.locator(".ai-input").count()) === 0, "no composer to send doomed messages");
 await bare2.close();
 
+const layout = await browser.newPage({ viewport: { width: 1128, height: 766 }, reducedMotion: "reduce" });
+layout.on("pageerror", (error) => errors.push(error.message));
+await layout.addInitScript(() => localStorage.setItem("sarala.settings", JSON.stringify({
+  aiEnabled: true, aiAgent: "mock", sidebarWidth: 280, aiPanelWidth: 598,
+})));
+await layout.goto(`http://localhost:${PORT}`);
+await layout.locator(".ai-rail-main").click();
+const waitForEditorWidth = (width) => layout.waitForFunction((target) =>
+  Math.abs(document.querySelector(".main").getBoundingClientRect().width - target) < 1, width);
+await waitForEditorWidth(380);
+check(await layout.evaluate(() => {
+  const editorRight = document.querySelector(".main").getBoundingClientRect().right;
+  const toolbarRight = document.querySelector(".view-toggle").getBoundingClientRect().right;
+  const page = document.querySelector(".page");
+  const style = getComputedStyle(page);
+  const textWidth = page.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  return toolbarRight <= editorRight && textWidth >= 300;
+}), "wide saved sidebars leave the toolbar and document readable");
+
+const assistantHandle = layout.locator(".ai-resize");
+await assistantHandle.press("ArrowLeft");
+await waitForEditorWidth(380);
+const sidebarHandle = await layout.locator(".sidebar-resize").boundingBox();
+await layout.mouse.move(sidebarHandle.x + sidebarHandle.width / 2, 180);
+await layout.mouse.down();
+await layout.mouse.move(700, 180);
+await layout.mouse.up();
+check((await layout.locator(".ai-panel").boundingBox()).width === 300, "dragging the file sidebar leaves room for the editor and the assistant minimum");
+await waitForEditorWidth(380);
+
+await layout.setViewportSize({ width: 760, height: 650 });
+await layout.locator(".sidebar-drawer.collapsed").waitFor({ state: "attached" });
+check((await layout.locator(".main").boundingBox()).width >= 380, "narrow window temporarily collapses the file sidebar");
+await layout.getByRole("button", { name: "Toggle sidebar" }).click();
+await layout.locator(".sidebar-drawer:not(.collapsed)").waitFor();
+check(await layout.locator(".main").getAttribute("inert") !== null, "the file drawer does not leave the covered editor keyboard-active");
+await layout.keyboard.press("Escape");
+await layout.locator(".sidebar-drawer.collapsed").waitFor({ state: "attached" });
+
+await layout.setViewportSize({ width: 520, height: 650 });
+await layout.locator(".ai-panel.assistant-drawer").waitFor();
+await waitForEditorWidth(476);
+check(await layout.locator(".ai-resize").count() === 0, "at minimum window width the assistant opens as a drawer without squeezing the editor");
+await layout.keyboard.press("Escape");
+await layout.locator(".ai-panel").waitFor({ state: "hidden" });
+check(await layout.locator(".ai-rail-main").evaluate((button) => button === document.activeElement), "Escape closes the assistant drawer and returns focus to its button");
+await layout.locator(".ai-rail-main").click();
+await layout.setViewportSize({ width: 1450, height: 800 });
+await waitForEditorWidth(404);
+check((await layout.locator(".ai-panel").boundingBox()).width === 598, "expanding the window restores the saved assistant width");
+check((await layout.locator(".sidebar").boundingBox()).width === 404, "expanding the window restores the docked file sidebar at its last dragged width");
+
+const cursorAt = (x, y) => layout.evaluate(({ x, y }) => {
+  const target = document.elementFromPoint(x, y);
+  if (!target || target.matches(".sidebar-resize, .ai-resize")) return null;
+  return getComputedStyle(target).cursor;
+}, { x, y });
+for (const { handle, pane, min, max } of [
+  { handle: ".sidebar-resize", pane: ".sidebar", min: 10, max: 1400 },
+  { handle: ".ai-resize", pane: ".ai-panel", min: 1400, max: 10 },
+]) {
+  const grip = layout.locator(handle);
+  const y = 180;
+  const start = await grip.boundingBox();
+  await layout.mouse.move(start.x + start.width / 2, y);
+  await layout.mouse.down();
+  for (const [x, limit] of [[min, "min"], [max, "max"]]) {
+    await layout.mouse.move(x, y);
+    const width = (await layout.locator(pane).boundingBox()).width;
+    check(width === Number(await grip.getAttribute(`aria-value${limit}`)) && await cursorAt(x, y) === "col-resize",
+      `${pane} keeps the resize cursor beyond the ${limit} width`);
+  }
+  await layout.mouse.up();
+  check(await cursorAt(max, y) !== "col-resize", `${pane} restores the normal cursor on release`);
+}
+const blurGrip = await assistantHandle.boundingBox();
+await layout.mouse.move(blurGrip.x + blurGrip.width / 2, 180);
+await layout.mouse.down();
+await layout.mouse.move(1400, 180);
+await layout.evaluate(() => window.dispatchEvent(new Event("blur")));
+check(await cursorAt(1400, 180) !== "col-resize", "losing window focus clears the resize cursor");
+await layout.mouse.up();
+await layout.close();
+
 check(errors.length === 0, "no page errors");
 await browser.close();
 kill();

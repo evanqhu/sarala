@@ -1,4 +1,4 @@
-import { Show, createEffect, onMount, onCleanup, untrack, type JSX } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, onMount, onCleanup, untrack, type JSX } from "solid-js";
 import { connectFileOpen } from "./fileopen";
 import Editor from "./components/Editor";
 import DocumentTabs from "./components/DocumentTabs";
@@ -30,7 +30,7 @@ import AiEditorMarks from "./components/AiEditorMarks";
 import VoiceHud, { VoiceButton } from "./components/VoiceHud";
 import VoiceSetup from "./components/VoiceSetup";
 import VoiceCommands from "./components/VoiceCommands";
-import { aiPanelOpen, aiRailVisible } from "./ai/config";
+import { aiPanelOpen, aiRailVisible, setAiPanelOpen } from "./ai/config";
 import { flushChatSaves } from "./ai/session";
 import { initSettings } from "./settings";
 import { restoreLastSession, trackSession, freezeSessionRecording } from "./session";
@@ -38,7 +38,7 @@ import { base16ToCss } from "./base16";
 import { autoCheckForUpdates } from "./updater";
 import {
   activeTabId, openTabs, removeTab, currentTabView, setTabViewProvider, cycleTab, setTabExternalChange,
-  doc, theme, sourceMode, sidebarOpen, setSidebarOpen,
+  doc, theme, sourceMode, sidebarOpen, setSidebarOpen, sidebarWidth, setSidebarDrawer,
   fileName, setActive, fileTree, setFileTree, setTreeTimes, folderName, folderPath, THEMES, targetBlockIndex,
   spellcheckOn, smartPunctuation, preserveBreaks, lineEnding, copyImageToAssets,
   focusMode, typewriterMode, statusBarVisible, alwaysOnTop, zoom, tableFullWidth,
@@ -57,12 +57,60 @@ import { BLOCK_TARGETED_IDS } from "./menudata";
 import { makeMenuKeyHandler } from "./shortcuts";
 import { showSource } from "./viewswitch";
 import { startAutosave, findRecoverable, restoreSession, shadowBaseName, declineShadows, discardShadowFor } from "./autosave";
+import { ASSISTANT_MAX_WIDTH, ASSISTANT_RAIL_WIDTH, SIDEBAR_MAX_WIDTH, workspaceLimits } from "./workspaceLayout";
 
 /** sessionStorage flag: the startup recovery prompt has run in this session. */
 const RECOVERY_ASKED = "sarala.recoveryAsked";
 
 export default function App() {
   let editorEl: HTMLDivElement | undefined;
+  let workspaceEl!: HTMLDivElement;
+  let sidebarToggle!: HTMLButtonElement;
+  const [workspaceWidth, setWorkspaceWidth] = createSignal(window.innerWidth);
+  const limits = createMemo(() => workspaceLimits(workspaceWidth(), aiRailVisible(), aiPanelOpen()));
+  const sidebarDrawer = () => !isWeb && limits().sidebarDrawer;
+  const assistantDrawer = () => !isWeb && limits().assistantDrawer;
+  const sidebarLimit = () => isWeb ? SIDEBAR_MAX_WIDTH : Math.min(SIDEBAR_MAX_WIDTH,
+    sidebarDrawer() ? limits().available - 36 : limits().sidebarSpace);
+  const dockedSidebarWidth = () => sidebarOpen() && !sidebarDrawer() ? Math.min(sidebarWidth(), sidebarLimit()) : 0;
+  const assistantLimit = () => Math.min(ASSISTANT_MAX_WIDTH, assistantDrawer() ? limits().available - 36 : limits().panelSpace - dockedSidebarWidth());
+  createEffect(() => setSidebarDrawer(sidebarDrawer()));
+  const openDrawer = () => sidebarDrawer() && sidebarOpen() ? "files" : assistantDrawer() ? "assistant" : null;
+  const dismissAssistantDrawer = () => {
+    setAiPanelOpen(false);
+    (workspaceEl.querySelector<HTMLButtonElement>(".ai-rail-main") ?? sidebarToggle).focus();
+  };
+  const dismissDrawer = () => {
+    if (openDrawer() === "files") {
+      setSidebarOpen(false);
+      (openDrawer() === "assistant" ? workspaceEl.querySelector<HTMLElement>("#ai-panel") : sidebarToggle)?.focus();
+    } else if (openDrawer() === "assistant") dismissAssistantDrawer();
+  };
+  onMount(() => {
+    if (isWeb) return;
+    const observer = new ResizeObserver(([entry]) => setWorkspaceWidth(entry.contentRect.width));
+    observer.observe(workspaceEl);
+    const onDrawerEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || !openDrawer()) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      dismissDrawer();
+    };
+    document.addEventListener("keydown", onDrawerEscape);
+    onCleanup(() => {
+      observer.disconnect();
+      document.removeEventListener("keydown", onDrawerEscape);
+    });
+    createEffect(() => {
+      const drawer = openDrawer();
+      if (!drawer) return;
+      const frame = requestAnimationFrame(() => {
+        const panel = workspaceEl.querySelector<HTMLElement>(drawer === "files" ? "#workspace-sidebar" : "#ai-panel");
+        if (!panel?.contains(document.activeElement)) panel?.focus();
+      });
+      onCleanup(() => cancelAnimationFrame(frame));
+    });
+  });
 
   const jumpTo = (blockIndex: number) => {
     setActive(-1);
@@ -437,17 +485,24 @@ export default function App() {
       <Show when={!isMac && !isWeb}>
         <MenuBar />
       </Show>
-      <div class="body">
+      <div
+        ref={workspaceEl}
+        class="body"
+        classList={{ "assistant-open": aiPanelOpen() }}
+        style={{ "--ai-rail-width": `${aiRailVisible() && !isWeb ? ASSISTANT_RAIL_WIDTH : 0}px` }}
+      >
         {/* Always mounted so the collapse can animate (margin-left slide);
             visibility is driven by sidebarOpen() inside Sidebar. */}
         <Sidebar
+          widthLimit={sidebarLimit()}
+          drawer={sidebarDrawer()}
           tree={fileTree()}
           folderName={folderName()}
           onOpenFolder={openFolder}
           onOpenFile={openFile}
           onJump={jumpTo}
         />
-        <main class="main">
+        <main class="main" inert={!!openDrawer()}>
           {/* The document's name is the page's top-level heading for screen
               readers (the visible title lives in the tab strip). */}
           <h1 class="sr-only">{fileName()}</h1>
@@ -455,6 +510,7 @@ export default function App() {
             {isTauri && isMac && <span class="topbar-traffic" aria-hidden="true" />}
             {web?.toolbar?.("start") as JSX.Element}
             <button
+              ref={sidebarToggle}
               class="topbar-toggle icon-btn"
               title="Toggle sidebar (Shift+Cmd/Ctrl+L)"
               aria-label="Toggle sidebar" aria-expanded={sidebarOpen()} aria-controls="workspace-sidebar"
@@ -527,7 +583,11 @@ export default function App() {
             <EmojiMenu />
           </Show>
         </main>
-        <AiPanel />
+        <Show when={openDrawer()}>
+          <button type="button" class="workspace-scrim" tabIndex={-1}
+            aria-label={openDrawer() === "files" ? "Dismiss file sidebar" : "Dismiss assistant drawer"} onClick={dismissDrawer} />
+        </Show>
+        <AiPanel widthLimit={assistantLimit()} drawer={assistantDrawer()} obscured={openDrawer() === "files"} dismiss={dismissAssistantDrawer} />
         <AiEditorMarks />
         {/* Focus mode quiets the rail (ai.css) instead of removing it:
             removing it widened the main area and shifted the whole top bar. */}

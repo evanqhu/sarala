@@ -25,7 +25,7 @@ await new Promise((resolve, reject) => {
 let failures = 0;
 const check = (cond, label) => { console.log(`${cond ? "PASS" : "FAIL"}: ${label}`); if (!cond) failures++; };
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
 page.on("pageerror", (e) => { console.log("[pageerror]", e.message); failures++; });
 await page.addInitScript(() => localStorage.setItem("sarala.settings", JSON.stringify({ aiEnabled: true, aiAgent: "mock" })));
 await page.goto(`http://localhost:${PORT}`);
@@ -36,16 +36,20 @@ await page.waitForTimeout(1000);
 await page.locator(".ai-rail-main").click();
 await page.waitForTimeout(300);
 
-const focus = () => page.evaluate(() => {
+await page.evaluate(() => document.activeElement?.blur());
+const restingComposerShadow = await page.locator(".ai-box").evaluate((box) => getComputedStyle(box).boxShadow);
+const focus = () => page.evaluate((restingShadow) => {
   const a = document.activeElement;
   if (!a || a === document.body) return { id: "body", ring: false };
   const cs = getComputedStyle(a);
-  const ring = (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || cs.boxShadow !== "none";
+  const composer = a.matches(".ai-input") ? getComputedStyle(a.closest(".ai-box")) : null;
+  const hasOutline = (style) => style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+  const ring = hasOutline(cs) || cs.boxShadow !== "none" ||
+    (composer !== null && (hasOutline(composer) || composer.boxShadow !== restingShadow));
   return { id: `${a.tagName.toLowerCase()}.${String(a.className).split(" ")[0]}${a.dataset.path ? `[${a.dataset.path}]` : ""}${a.getAttribute("aria-label") ? `[${a.getAttribute("aria-label")}]` : ""}`, ring, path: a.dataset.path };
-});
+}, restingComposerShadow);
 
 // 1. Tab walk: no traps, every stop visibly focused.
-await page.evaluate(() => document.activeElement?.blur());
 const stops = [];
 const noRing = [];
 for (let i = 0; i < 80; i++) {
@@ -97,6 +101,13 @@ check((await focus()).id.startsWith("input"), "the command palette takes focus")
 await page.keyboard.press("Escape");
 await page.waitForTimeout(200);
 check((await focus()).id.startsWith("textarea.ai-input"), "and gives it back on Escape");
+const composer = page.locator(".ai-box");
+const input = page.locator(".ai-input");
+const outline = (locator) => locator.evaluate((el) => getComputedStyle(el).outlineStyle);
+check(await outline(input) === "none" && (await focus()).ring, "the composer shows focus without an inner outline");
+await page.emulateMedia({ forcedColors: "active" });
+check(await outline(input) === "none" && await outline(composer) === "solid", "forced colors show the focus outline on the composer");
+await page.emulateMedia({ forcedColors: "none" });
 
 // 4b. Edit shortcuts belong to a focused text field, not the document.
 await page.locator(".ai-input").fill("draft question");

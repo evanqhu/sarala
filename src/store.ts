@@ -1,6 +1,7 @@
 import { batch, createSignal, createMemo, createComputed, untrack, type Signal } from "solid-js";
 import { createStore, produce, unwrap } from "solid-js/store";
 import type { FileNode, FileTimes } from "./platform";
+import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from "./workspaceLayout";
 import type { Base16Scheme } from "./base16";
 import { onAssetsReady } from "./assets";
 import {
@@ -50,7 +51,18 @@ export const [theme, setTheme] = createSignal<ThemeId>("sarala");
 /** The base16 scheme backing the "custom" theme (null until one is imported). */
 export const [customScheme, setCustomScheme] = createSignal<Base16Scheme | null>(null);
 export const [sourceMode, setSourceMode] = createSignal(false);
-export const [sidebarOpen, setSidebarOpen] = createSignal(true);
+const [sidebarDockedOpen, setSidebarDockedOpen] = createSignal(true);
+const [sidebarDrawerOpen, setSidebarDrawerOpen] = createSignal(false);
+const [sidebarDrawer, setSidebarDrawerMode] = createSignal(false);
+export function setSidebarDrawer(drawer: boolean) {
+  if (!drawer) setSidebarDrawerOpen(false);
+  setSidebarDrawerMode(drawer);
+}
+export const sidebarOpen = () => sidebarDrawer() ? sidebarDrawerOpen() : sidebarDockedOpen();
+export function setSidebarOpen(open: boolean) {
+  if (sidebarDrawer()) setSidebarDrawerOpen(open);
+  else setSidebarDockedOpen(open);
+}
 export type SidebarTab = "files" | "outline" | "search";
 export const SIDEBAR_TABS: readonly SidebarTab[] = ["files", "outline", "search"];
 export const [sidebarTab, setSidebarTab] = createSignal<SidebarTab>("files");
@@ -58,7 +70,7 @@ export const [sidebarTab, setSidebarTab] = createSignal<SidebarTab>("files");
 export const [defaultSidebarTab, setDefaultSidebarTab] = createSignal<SidebarTab>("files");
 /** Sidebar width in px, clamped to 180–480 (drag resize). */
 export const [sidebarWidth, setSidebarWidth] = createSignal(240);
-export const clampSidebar = (w: number) => Math.max(180, Math.min(480, Math.round(w)));
+export const clampSidebar = (w: number) => Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, Math.round(w)));
 export const [focusMode, setFocusMode] = createSignal(false);
 export const [typewriterMode, setTypewriterMode] = createSignal(false);
 // Bottom status bar visibility (persisted via settings).

@@ -1,4 +1,4 @@
-import { createEffect, onMount } from "solid-js";
+import { createEffect, onCleanup, onMount } from "solid-js";
 import { fullText, replaceAll, setSourceCaret, currentTabView } from "../store";
 
 export default function SourceView() {
@@ -32,6 +32,16 @@ export default function SourceView() {
     const view = currentTabView();
     el?.setSelectionRange(view.sourceStart, view.sourceEnd);
     reportCaret();
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.contentRect.width);
+      if (next === width) return;
+      width = next;
+      fit();
+    });
+    observer.observe(el);
+    onCleanup(() => observer.disconnect());
   });
 
   return (

@@ -41,6 +41,7 @@ import {
 } from "../ai/availability";
 import { openSettings } from "./SettingsModal";
 import { VoiceButton } from "./VoiceHud";
+import { startColumnResize } from "../columnResize";
 
 /* ---------- small pieces ---------- */
 
@@ -743,11 +744,17 @@ function ChatTabs() {
 
 /* ---------- panel ---------- */
 
-export default function AiPanel() {
+export default function AiPanel(props: { widthLimit: number; drawer: boolean; obscured: boolean; dismiss: () => void }) {
   let listEl: HTMLDivElement | undefined;
   let inputEl: HTMLTextAreaElement | undefined;
   const [draft, setDraft] = createSignal("");
   const [atBottom, setAtBottom] = createSignal(true);
+  const width = () => Math.max(0, Math.min(aiPanelWidth(), props.widthLimit));
+  const close = () => props.drawer ? props.dismiss() : setAiPanelOpen(false);
+  const resize = (requested: number) => {
+    const next = Math.min(clampAiPanel(requested), props.widthLimit);
+    if (next !== width()) setAiPanelWidth(next);
+  };
   const chat = () => currentChat();
   const busy = () => chat()?.busy ?? false;
   const items = () => chat()?.items ?? [];
@@ -827,25 +834,13 @@ export default function AiPanel() {
     } else if (e.key === "Escape") {
       e.preventDefault();
       if (busy()) stop();
-      else setAiPanelOpen(false);
+      else close();
     }
   };
 
-  const startResize = (e: PointerEvent) => {
-    const handle = e.currentTarget as HTMLElement;
-    handle.setPointerCapture(e.pointerId);
-    const panel = handle.parentElement!;
-    const right = panel.getBoundingClientRect().right;
-    panel.classList.add("resizing");
-    const onMove = (m: PointerEvent) => setAiPanelWidth(clampAiPanel(right - m.clientX));
-    const onUp = () => {
-      panel.classList.remove("resizing");
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
-      void saveAiPanelWidth();
-    };
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
+  const startResize = (event: PointerEvent) => {
+    const initialWidth = width();
+    startColumnResize(event, (delta) => resize(initialWidth - delta), () => void saveAiPanelWidth());
   };
 
   const prevUser = (index: number): string | null => {
@@ -863,30 +858,32 @@ export default function AiPanel() {
         step(e.key === "ArrowDown" ? 1 : -1);
       }}
       class="ai-panel"
-      classList={{ open: aiPanelOpen() }}
-      style={{ width: `${aiPanelWidth()}px` }}
-      inert={!aiPanelOpen()}
-      aria-hidden={!aiPanelOpen()}
+      classList={{ open: aiPanelOpen(), "assistant-drawer": props.drawer }}
+      style={{ width: `${width()}px` }}
+      inert={!aiPanelOpen() || props.obscured}
+      aria-hidden={!aiPanelOpen() || props.obscured}
+      tabIndex={props.drawer ? -1 : undefined}
       aria-label="AI assistant"
     >
-      <div
+      <Show when={!props.drawer}><div
         class="ai-resize" role="separator" aria-orientation="vertical" tabindex="0"
-        aria-label="Resize assistant panel" aria-valuenow={aiPanelWidth()}
+        aria-label="Resize assistant panel" aria-valuenow={width()}
+        aria-valuemin={clampAiPanel(0)} aria-valuemax={Math.max(clampAiPanel(0), props.widthLimit)}
         onPointerDown={startResize}
         onKeyDown={(e) => {
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
           e.preventDefault();
-          setAiPanelWidth(clampAiPanel(aiPanelWidth() + (e.key === "ArrowLeft" ? 20 : -20)));
+          resize(width() + (e.key === "ArrowLeft" ? 20 : -20));
           void saveAiPanelWidth();
         }}
-      />
+      /></Show>
       <div class="ai-panel-inner">
         <header class="ai-head">
           <Show when={aiEnabled()} fallback={<span class="ai-head-title"><AiIcon name="sparkle" />Assistant</span>}>
             <AgentSwitcher status={status()} />
           </Show>
           <span class="ai-spacer" />
-          <button class="ai-icon-btn" title="Close (Esc)" aria-label="Close assistant" onClick={() => setAiPanelOpen(false)}>
+          <button class="ai-icon-btn" title="Close (Esc)" aria-label="Close assistant" onClick={close}>
             <AiIcon name="close" />
           </button>
         </header>

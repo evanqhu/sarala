@@ -6,6 +6,7 @@
 import { createSignal } from "solid-js";
 import { getSetting, setSetting } from "../settings";
 import { isMac, isWeb } from "../platform";
+import { ASSISTANT_MIN_WIDTH, ASSISTANT_MAX_WIDTH } from "../workspaceLayout";
 import type { AgentId } from "./types";
 
 /** Vite sets this; Node-bundled tests have no import.meta.env at all. */
@@ -98,7 +99,7 @@ export const [aiPanelOpen, setAiPanelOpen] = createSignal(false);
 /** The slim assistant bar on the window's right edge. */
 export const [aiRailVisible, setAiRailVisibleSig] = createSignal(true);
 export const [aiPanelWidth, setAiPanelWidth] = createSignal(380);
-export const clampAiPanel = (w: number) => Math.max(300, Math.min(680, Math.round(w)));
+export const clampAiPanel = (w: number) => Math.max(ASSISTANT_MIN_WIDTH, Math.min(ASSISTANT_MAX_WIDTH, Math.round(w)));
 
 /** Bumped after a sign-in or path change, so status readers refetch. */
 export const [statusEpoch, setStatusEpoch] = createSignal(0);

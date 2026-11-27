@@ -384,6 +384,31 @@ await page.keyboard.press("Enter");
 await page.waitForTimeout(100);
 check(JSON.stringify(await topNames()) === JSON.stringify(["old", "new", "a.md", "b.md"]), `date created, chosen by keyboard (${await topNames()})`);
 
+// --- saved folders switcher ---
+await page.locator(".side-ws-switcher").click();
+await page.waitForTimeout(100);
+check(await page.locator(".side-folder-menu").count() === 1, "clicking workspace header opens saved folders menu");
+check(await page.locator(".side-folder-empty").count() === 1, "empty saved folders shows hint");
+await page.locator(".side-folder-menu [role='menuitem']", { hasText: "Save current folder" }).click();
+await page.waitForTimeout(150);
+check(await page.locator(".side-folder-menu").count() === 0, "saving current folder closes the menu");
+await page.locator(".side-ws-switcher").click();
+await page.waitForTimeout(100);
+check(
+  (await page.locator(".side-folder-row .side-folder-name").allTextContents()).includes("v"),
+  "saved folder appears in the switcher list",
+);
+check(
+  await page.locator(".side-folder-row .ctx-item.current").count() === 1,
+  "currently open saved folder is highlighted",
+);
+await page.locator(".side-folder-row .side-folder-rm").first().click({ force: true });
+await page.waitForTimeout(100);
+check(await page.locator(".side-folder-empty").count() === 1, "removing saved folder returns to empty state");
+await page.keyboard.press("Escape");
+await page.waitForTimeout(100);
+check(await page.locator(".side-folder-menu").count() === 0, "Escape closes saved folders menu");
+
 await browser.close();
 kill();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

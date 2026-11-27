@@ -9,10 +9,11 @@ import {
 import {
   setSetting, getSetting, recentFiles, clearRecentFiles, removeRecentFile, saveOpenFolders,
   pinnedFiles, isPinned, togglePin, clearPinned,
+  savedFolders, isSavedFolder, toggleSavedFolder, removeSavedFolder,
 } from "../settings";
 import {
   executeCommand, renamePath, deletePath, revealPath, copyPath, newFileNear,
-  validateRecentPaths, refreshTree,
+  validateRecentPaths, refreshTree, openSavedFolder, pickAndSaveFolder,
 } from "../commands";
 import SearchPanel from "./SearchPanel";
 import { attachMenuKeyboard, keyboardMenuPoint } from "../menuKeyboard";
@@ -250,6 +251,7 @@ export default function Sidebar(props: Props) {
   const [recentOpen, setRecentOpen] = createSignal(false);
   const [treeSort, setTreeSort] = createSignal<TreeSort>(getSetting("treeSort", "name"));
   const [sortMenu, setSortMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [folderMenu, setFolderMenu] = createSignal<{ x: number; y: number } | null>(null);
   const chooseSort = (id: TreeSort) => { setTreeSort(id); void setSetting("treeSort", id); setSortMenu(null); };
   // Keep the spin visible briefly so a fast re-list still reads as "done".
   const [refreshing, setRefreshing] = createSignal(false);
@@ -331,10 +333,11 @@ export default function Sidebar(props: Props) {
     startColumnResize(event, (delta) => resize(initialWidth + delta), () => void setSetting("sidebarWidth", sidebarWidth()));
   };
 
-  /* --- flag Recent/Pinned entries whose file is gone --- */
+  /* --- flag Recent/Pinned/Saved entries whose path is gone --- */
   createEffect(() => {
     void recentFiles();
     void pinnedFiles();
+    void savedFolders();
     void doc.filePath; // a save/rename can resurrect or orphan a path
     void validateRecentPaths();
   });
@@ -421,15 +424,18 @@ export default function Sidebar(props: Props) {
     onCleanup(() => { scroller.removeEventListener("scroll", onScroll); if (raf) cancelAnimationFrame(raf); });
   });
 
-  // Dismiss the pin menu on outside click / Escape.
+  // Dismiss sidebar menus on outside click / Escape.
   onMount(() => {
     const onDown = (e: MouseEvent) => {
       if ((e.target as HTMLElement).closest(".ctx-menu")) return;
       setPinMenu(null);
-      // The sort button toggles its own menu; closing here would re-open it.
+      // Toggle buttons close themselves; closing here would re-open on click.
       if (!(e.target as HTMLElement).closest(".side-sort-btn")) setSortMenu(null);
+      if (!(e.target as HTMLElement).closest(".side-ws-switcher")) setFolderMenu(null);
     };
-    const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") { setPinMenu(null); setSortMenu(null); } };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setPinMenu(null); setSortMenu(null); setFolderMenu(null); }
+    };
     window.addEventListener("mousedown", onDown, true);
     window.addEventListener("keydown", onEsc);
     onCleanup(() => {
@@ -593,18 +599,34 @@ export default function Sidebar(props: Props) {
           padded down past the traffic lights, which must stay outside any drag
           region or they stop receiving their own clicks. */}
       <div class="side-ws-head" data-tauri-drag-region="deep">
-        <SidebarIcon name="folder" class="side-ws-glyph" />
-        <span
-          class="side-ws-name"
-          classList={{ empty: !props.folderName }}
+        <button
+          class="side-ws-switcher"
+          aria-haspopup="menu"
+          aria-expanded={!!folderMenu()}
+          aria-label="Saved folders"
           title={props.tree.length
-            ? `${folderPath() ?? ""}\n${counts().files} files · ${counts().folders} folders`
-            : undefined}
+            ? `${folderPath() ?? ""}\n${counts().files} files · ${counts().folders} folders\nClick to switch saved folders`
+            : "Switch or manage saved folders"}
+          onClick={(e) => {
+            if (folderMenu()) return setFolderMenu(null);
+            const r = e.currentTarget.getBoundingClientRect();
+            setFolderMenu({ x: r.left, y: r.bottom + 4 });
+          }}
         >
-          {/* Falling back to the app name read as branding and hid the fact
-              that nothing is open. Name the actual state instead. */}
-          {props.folderName ?? "No folder open"}
-        </span>
+          <SidebarIcon name="folder" class="side-ws-glyph" />
+          <span
+            class="side-ws-name"
+            classList={{ empty: !props.folderName }}
+          >
+            {/* Falling back to the app name read as branding and hid the fact
+                that nothing is open. Name the actual state instead. */}
+            {props.folderName ?? "No folder open"}
+          </span>
+          <svg class="side-ws-caret" viewBox="0 0 16 16" width="12" height="12" fill="none"
+            stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+          </svg>
+        </button>
         <button
           class="side-icon-btn"
           title={isWeb ? "Add a folder from this device…" : props.folderName ? "Open a different folder…" : "Open folder…"}
@@ -1035,6 +1057,121 @@ export default function Sidebar(props: Props) {
                 </button>
               )}
             </For>
+          </div>
+        )}
+      </Show>
+
+      {/* ===== saved folders menu ===== */}
+      <Show when={folderMenu()}>
+        {(m) => (
+          <div
+            class="ctx-menu side-folder-menu" role="menu" aria-label="Saved folders"
+            ref={(el) => {
+              onCleanup(attachMenuKeyboard(el, () => setFolderMenu(null)));
+              requestAnimationFrame(() => {
+                const r = el.getBoundingClientRect();
+                if (r.right > innerWidth - 8) el.style.left = `${Math.max(8, innerWidth - r.width - 8)}px`;
+                if (r.bottom > innerHeight - 8) el.style.top = `${Math.max(8, innerHeight - r.height - 8)}px`;
+              });
+            }}
+            style={{ left: `${m().x}px`, top: `${m().y}px` }} onContextMenu={(e) => e.preventDefault()}
+          >
+            <div class="side-folder-head">Saved folders</div>
+            <Show
+              when={savedFolders().length > 0}
+              fallback={<div class="side-folder-empty">No saved folders yet.</div>}
+            >
+              <For each={savedFolders()}>
+                {(path) => (
+                  <div class="side-folder-row">
+                    <button
+                      class="ctx-item"
+                      classList={{ current: folderPath() === path, missing: isMissing(path) }}
+                      role="menuitemradio"
+                      aria-checked={folderPath() === path}
+                      tabIndex={-1}
+                      title={isMissing(path) ? `Missing — ${path}` : path}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setFolderMenu(null);
+                        void openSavedFolder(path);
+                      }}
+                    >
+                      <span class="ctx-ic" classList={{ "ctx-check": folderPath() === path && !isMissing(path) }} aria-hidden="true">
+                        <Show
+                          when={!isMissing(path)}
+                          fallback={<MissingIcon />}
+                        >
+                          <Show
+                            when={folderPath() === path}
+                            fallback={<FolderIcon />}
+                          >
+                            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                              <path d="m3.5 8.5 3 3 6-7" />
+                            </svg>
+                          </Show>
+                        </Show>
+                      </span>
+                      <span class="side-folder-name">{baseName(path)}</span>
+                      <Show when={parentName(path)}>
+                        <span class="side-folder-parent">{parentName(path)}</span>
+                      </Show>
+                    </button>
+                    <button
+                      class="side-folder-rm"
+                      title={`Remove ${baseName(path)}`}
+                      aria-label={`Remove ${baseName(path)} from saved folders`}
+                      tabIndex={-1}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void removeSavedFolder(path);
+                      }}
+                    >
+                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                        <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" />
+                      </svg>
+                    </button>
+                  </div>
+                )}
+              </For>
+            </Show>
+            <div class="ctx-sep" role="separator" />
+            <Show when={!isWeb && folderPath()}>
+              <button
+                class="ctx-item side-folder-action" role="menuitem" tabIndex={-1}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const cur = folderPath();
+                  if (cur) void toggleSavedFolder(cur);
+                  setFolderMenu(null);
+                }}
+              >
+                <span class="ctx-ic" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill={isSavedFolder(folderPath()!) ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+                    <path d="m8 2.2 1.75 3.55 3.92.57-2.84 2.76.67 3.9L8 11.14 4.5 12.98l.67-3.9L2.33 6.32l3.92-.57Z" />
+                  </svg>
+                </span>
+                <span class="ctx-label">
+                  {isSavedFolder(folderPath()!) ? "Remove current folder" : "Save current folder"}
+                </span>
+              </button>
+            </Show>
+            <button
+              class="ctx-item side-folder-action" role="menuitem" tabIndex={-1}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setFolderMenu(null);
+                void pickAndSaveFolder();
+              }}
+            >
+              <span class="ctx-ic" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                  <path d="M8 3.2v9.6M3.2 8h9.6" />
+                </svg>
+              </span>
+              <span class="ctx-label">{isWeb ? "Add a folder…" : "Add folder…"}</span>
+            </button>
           </div>
         )}
       </Show>

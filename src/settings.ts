@@ -36,6 +36,7 @@ interface SettingsData {
   /** Expanded folder paths, so the tree looks the same after a restart. */
   openFolders: string[];
   pinnedFiles: string[];
+  savedFolders: string[];
   lastExport: ExportMemo | null;
   exportPresets: ExportPreset[];
   pdfExport: PdfOptions;
@@ -63,6 +64,7 @@ const DEFAULTS: SettingsData = {
   recentFiles: [],
   openFolders: [],
   pinnedFiles: [],
+  savedFolders: [],
   lastExport: null,
   exportPresets: DEFAULT_PRESETS,
   pdfExport: DEFAULT_PDF,
@@ -120,6 +122,7 @@ export async function initSettings(): Promise<void> {
 function hydrateStore() {
   setRecentSig(Array.isArray(data.recentFiles) ? data.recentFiles : []);
   setPinnedSig(Array.isArray(data.pinnedFiles) ? data.pinnedFiles : []);
+  setSavedFoldersSig(Array.isArray(data.savedFolders) ? data.savedFolders : []);
   setSpellcheckOn(getSetting("spellcheck", true));
   setSmartPunctuation(getSetting("smartPunctuation", false));
   setLineEnding(getSetting<"lf" | "crlf">("lineEnding", "lf"));
@@ -192,10 +195,11 @@ export async function setSetting(key: string, value: unknown): Promise<void> {
   await persist();
 }
 
-// Recent + pinned are mirrored into signals so the sidebar re-renders on change
-// (the underlying `data` object is plain and not reactive).
+// Recent + pinned + saved folders are mirrored into signals so the sidebar
+// re-renders on change (the underlying `data` object is plain and not reactive).
 const [recentSig, setRecentSig] = createSignal<string[]>([]);
 const [pinnedSig, setPinnedSig] = createSignal<string[]>([]);
+const [savedFoldersSig, setSavedFoldersSig] = createSignal<string[]>([]);
 
 export function recentFiles(): string[] {
   return recentSig();
@@ -255,6 +259,30 @@ export async function clearPinned(): Promise<void> {
   data.pinnedFiles = [];
   setPinnedSig([]);
   await persist();
+}
+
+/** Saved/favorite workspace folders, most-recently-added first. Reactive. */
+export function savedFolders(): string[] {
+  return savedFoldersSig();
+}
+export function isSavedFolder(path: string): boolean {
+  return savedFoldersSig().includes(path);
+}
+export async function addSavedFolder(path: string): Promise<void> {
+  if (!path || savedFoldersSig().includes(path)) return;
+  data.savedFolders = [path, ...savedFoldersSig()];
+  setSavedFoldersSig(data.savedFolders);
+  await persist();
+}
+export async function removeSavedFolder(path: string): Promise<void> {
+  data.savedFolders = savedFoldersSig().filter((p) => p !== path);
+  setSavedFoldersSig(data.savedFolders);
+  await persist();
+}
+export async function toggleSavedFolder(path: string): Promise<void> {
+  if (!path) return;
+  if (savedFoldersSig().includes(path)) await removeSavedFolder(path);
+  else await addSavedFolder(path);
 }
 
 export function lastExport(): ExportMemo | null {

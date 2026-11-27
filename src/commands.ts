@@ -51,6 +51,7 @@ import { shadowFor, restoreSession, discardShadowFor, declineShadows } from "./a
 import { stripControlChars } from "./richpaste";
 import {
   recentFiles, addRecentFile, clearRecentFiles, removeRecentFile, pinnedFiles,
+  savedFolders, addSavedFolder, removeSavedFolder,
   lastExport, setLastExport, exportPresets, pdfOptions, setSetting,
 } from "./settings";
 import {
@@ -167,6 +168,31 @@ export async function openFolderAt(path: string) {
   setFileTree(await watchTree(path));
 }
 
+export async function openSavedFolder(path: string) {
+  if (!(await pathExists(path))) {
+    markMissing(path, true);
+    const name = fileName0(path);
+    if (await confirmDialog(`${name} no longer exists at:\n${path}\n\nRemove it from Saved folders?`)) {
+      await removeSavedFolder(path);
+      markMissing(path, false);
+    }
+    return;
+  }
+  markMissing(path, false);
+  await openFolderAt(path);
+}
+
+export async function pickAndSaveFolder() {
+  if (web) {
+    if (await web.addFolder()) await refreshTree();
+    return;
+  }
+  const path = await pickFolder();
+  if (!path) return;
+  await addSavedFolder(path);
+  await openFolderAt(path);
+}
+
 // ---------- File ----------
 
 /** Load or reload the requested buffer, never an unrelated active tab. */
@@ -196,7 +222,7 @@ export async function closeTab(id = activeTabId()): Promise<void> {
  * dead row looks dead. Cheap (one stat per entry) and safe to call often.
  */
 export async function validateRecentPaths() {
-  const paths = [...new Set([...recentFiles(), ...pinnedFiles()])];
+  const paths = [...new Set([...recentFiles(), ...pinnedFiles(), ...savedFolders()])];
   await Promise.all(
     paths.map(async (p) => markMissing(p, !(await pathExists(p)))),
   );

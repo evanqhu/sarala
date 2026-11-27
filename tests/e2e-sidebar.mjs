@@ -402,6 +402,36 @@ check(
   await page.locator(".side-folder-row .ctx-item.current").count() === 1,
   "currently open saved folder is highlighted",
 );
+await page.evaluate(async () => {
+  const s = await import("/src/settings.ts");
+  await s.removeSavedFolder("/v");
+  await s.addSavedFolder("/notes/10-Kafka");
+  await s.addSavedFolder("/notes/02-MySQL");
+  await s.addSavedFolder("/notes/01-Redis");
+});
+await page.waitForTimeout(100);
+check(
+  JSON.stringify(await page.locator(".side-folder-row .side-folder-name").allTextContents()) ===
+    JSON.stringify(["01-Redis", "02-MySQL", "10-Kafka"]),
+  "saved folders sort naturally ascending by default",
+);
+await page.locator(".side-folder-sort").click();
+await page.waitForTimeout(100);
+check(
+  JSON.stringify(await page.locator(".side-folder-row .side-folder-name").allTextContents()) ===
+    JSON.stringify(["10-Kafka", "02-MySQL", "01-Redis"]),
+  "clicking sort toggles saved folders to descending",
+);
+check(
+  await page.evaluate(async () => (await import("/src/settings.ts")).getSetting("savedFoldersSort", "")) === "desc",
+  "saved folders sort direction persists",
+);
+await page.evaluate(async () => {
+  const s = await import("/src/settings.ts");
+  await s.removeSavedFolder("/notes/10-Kafka");
+  await s.removeSavedFolder("/notes/02-MySQL");
+});
+await page.waitForTimeout(100);
 await page.locator(".side-folder-row .side-folder-rm").first().click({ force: true });
 await page.waitForTimeout(100);
 check(await page.locator(".side-folder-empty").count() === 1, "removing saved folder returns to empty state");

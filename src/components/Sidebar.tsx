@@ -252,6 +252,21 @@ export default function Sidebar(props: Props) {
   const [treeSort, setTreeSort] = createSignal<TreeSort>(getSetting("treeSort", "name"));
   const [sortMenu, setSortMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [folderMenu, setFolderMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [folderSort, setFolderSort] = createSignal<"asc" | "desc">(
+    getSetting<"asc" | "desc">("savedFoldersSort", "asc") === "desc" ? "desc" : "asc",
+  );
+  const toggleFolderSort = () => {
+    const next = folderSort() === "asc" ? "desc" : "asc";
+    setFolderSort(next);
+    void setSetting("savedFoldersSort", next);
+  };
+  const sortedSavedFolders = createMemo(() => {
+    const dir = folderSort() === "asc" ? 1 : -1;
+    return [...savedFolders()].sort((a, b) => {
+      const cmp = baseName(a).localeCompare(baseName(b), undefined, { numeric: true, sensitivity: "base" });
+      return (cmp !== 0 ? cmp : a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })) * dir;
+    });
+  });
   const chooseSort = (id: TreeSort) => { setTreeSort(id); void setSetting("treeSort", id); setSortMenu(null); };
   // Keep the spin visible briefly so a fast re-list still reads as "done".
   const [refreshing, setRefreshing] = createSignal(false);
@@ -1076,12 +1091,40 @@ export default function Sidebar(props: Props) {
             }}
             style={{ left: `${m().x}px`, top: `${m().y}px` }} onContextMenu={(e) => e.preventDefault()}
           >
-            <div class="side-folder-head">Saved folders</div>
+            <div class="side-folder-head">
+              <span>Saved folders</span>
+              <Show when={savedFolders().length > 0}>
+                <button
+                  class="side-folder-sort"
+                  tabIndex={-1}
+                  title={folderSort() === "asc" ? "Sorted A–Z (click for Z–A)" : "Sorted Z–A (click for A–Z)"}
+                  aria-label={folderSort() === "asc" ? "Sort saved folders Z to A" : "Sort saved folders A to Z"}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleFolderSort();
+                  }}
+                >
+                  <Show
+                    when={folderSort() === "asc"}
+                    fallback={
+                      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4.5 2.5v11M2 11l2.5 2.5L7 11M9 4h5M9 8h3.5M9 12h2" />
+                      </svg>
+                    }
+                  >
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4.5 13.5v-11M2 5l2.5-2.5L7 5M9 4h2M9 8h3.5M9 12h5" />
+                    </svg>
+                  </Show>
+                </button>
+              </Show>
+            </div>
             <Show
-              when={savedFolders().length > 0}
+              when={sortedSavedFolders().length > 0}
               fallback={<div class="side-folder-empty">No saved folders yet.</div>}
             >
-              <For each={savedFolders()}>
+              <For each={sortedSavedFolders()}>
                 {(path) => (
                   <div class="side-folder-row">
                     <button

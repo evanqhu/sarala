@@ -457,7 +457,7 @@ html.column-resizing, html.column-resizing * {
   height: 100%;
   cursor: col-resize;
   touch-action: none;
-  z-index: 5;
+  z-index: 25;
 }
 .sidebar-resize:hover, .sidebar-resize.resizing { background: var(--accent); opacity: 0.35; }
 /* Independently-scrolling region. The scrollbar is a hairline that only

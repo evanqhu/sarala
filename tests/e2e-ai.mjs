@@ -351,6 +351,18 @@ await waitForEditorWidth(404);
 check((await layout.locator(".ai-panel").boundingBox()).width === 598, "expanding the window restores the saved assistant width");
 check((await layout.locator(".sidebar").boundingBox()).width === 404, "expanding the window restores the docked file sidebar at its last dragged width");
 
+const toolbarBar = await layout.locator(".topfloat").boundingBox();
+const toolbarMidY = toolbarBar.y + toolbarBar.height / 2;
+for (const handle of [".sidebar-resize", ".ai-resize"]) {
+  const box = await layout.locator(handle).boundingBox();
+  const clearAcrossToolbar = await layout.evaluate(({ sel, leftX, rightX, y }) => {
+    const left = document.elementFromPoint(leftX, y);
+    const right = document.elementFromPoint(rightX, y);
+    return !!left?.matches(sel) && !!right?.matches(sel);
+  }, { sel: handle, leftX: box.x + 1, rightX: box.x + box.width - 1, y: toolbarMidY });
+  check(clearAcrossToolbar, `${handle} stays above the document toolbar across its full width`);
+}
+
 const cursorAt = (x, y) => layout.evaluate(({ x, y }) => {
   const target = document.elementFromPoint(x, y);
   if (!target || target.matches(".sidebar-resize, .ai-resize")) return null;

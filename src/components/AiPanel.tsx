@@ -996,7 +996,11 @@ export default function AiPanel(props: { widthLimit: number; drawer: boolean; ob
                 </Show>
               </div>
             </div>
-            <p class="ai-foot">Changes are proposals. Nothing is applied until you accept it.</p>
+            <Show when={pending() > 0} fallback={
+              <Show when={currentChat()?.busy}><p class="ai-foot" role="status">Waiting for the reply to finish. Any proposed changes will appear here.</p></Show>
+            }>
+              <p class="ai-foot">Review the proposed changes above. Accept a change to apply it to the document.</p>
+            </Show>
           </div>
         </Show>
         </Show>

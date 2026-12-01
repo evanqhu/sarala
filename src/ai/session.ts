@@ -28,6 +28,7 @@ import { agentInfo, aiAgent, aiAgentPath, aiEnabled, aiModel, aiPanelOpen, setAi
 import { createParser } from "./agents";
 import { serializeReferences, snapshotText, takeSnapshot, type Reference } from "./document";
 import { diffBlocks, planBatch, resolveProposal, resolveRevert, type Placed, type Proposal } from "./proposals";
+import { parsePiReply, piReplyInstructions, visiblePiReply } from "./pi";
 import { QUICK_ACTIONS, quickActionPrompt, REVIEW_PROMPT, turnPrompt, type QuickAction } from "./prompts";
 import { deleteChats, forgetWorkspace, loadChats, runAgent, saveChats, type RunExit, type RunHandle } from "./transport";
 import { fromSaved, toSaved, type SavedSession } from "./persist";
@@ -369,7 +370,7 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
   const decisions = rt.decisions;
   rt.decisions = [];
   const prompt = agent === "pi" ? [
-    "You are a Markdown writing assistant. Answer briefly. If proposing edits, put the full revised Markdown after a line containing only <sarala-revision> and end it with a line containing only </sarala-revision>. Do not wrap the revision in a code fence. If no change is requested, omit the revision entirely.",
+    piReplyInstructions,
     `Document: ${fileName()}\n${snapshotText(snap)}`,
     serializeReferences(refs, snap),
     `Request: ${request.trim()}`,
@@ -392,7 +393,6 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
   const parser = createParser(agent);
   let text = "";
   let piOutput = "";
-  const revisionStart = "\n<sarala-revision>\n";
   let parserError: string | null = null;
   // Stream text reaches the transcript at most once per frame: a CLI can
   // print hundreds of tiny deltas a second, and each update re-renders the
@@ -413,10 +413,14 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
 
   const finish = (exit: RunExit) => {
     cancelAnimationFrame(frame);
+    let invalidPiReply = false;
     if (agent === "pi") {
-      const revision = /(?:^|\n)<sarala-revision>\n([\s\S]*?)\n<\/sarala-revision>\s*$/.exec(piOutput);
-      text = piOutput.split(/(?:^|\n)<sarala-revision>(?:\n|$)/, 1)[0].trimEnd();
-      exit = { ...exit, document: !parserError && exit.code === 0 ? revision?.[1] ?? null : null };
+      const reply = parsePiReply(piOutput);
+      text = visiblePiReply(piOutput, false);
+      if (!exit.cancelled && !parserError && exit.code === 0) {
+        invalidPiReply = !reply.valid;
+        exit = { ...exit, document: reply.document };
+      }
     }
     flush();
     runtime.handle = null;
@@ -447,10 +451,13 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
       void send(request, { ...opts, display: shown, refs, freshRetry: true });
       return;
     }
+    const error = invalidPiReply
+      ? "Pi returned an incomplete reply. No changes were created. Retry to request a reviewable edit."
+      : failed && !proposals.length ? describeFailure(agent, exit, parserError) : undefined;
     patchAssistant(id, itemId, {
       streaming: false,
       activity: null,
-      error: failed && !proposals.length ? describeFailure(agent, exit, parserError) : undefined,
+      error,
       ms: Math.round(performance.now() - started),
       steps: [...new Set(steps)],
       changes: proposals.length,
@@ -478,11 +485,7 @@ export async function send(request: string, opts: SendOptions = {}): Promise<voi
           if (ev.kind === "text") {
             if (agent === "pi") {
               piOutput += ev.delta;
-              const visible = (`\n${piOutput}`).split(revisionStart, 1)[0].slice(1);
-              // Hold back a partial marker so it never flashes in chat.
-              let suffix = Math.min(visible.length, revisionStart.length - 1);
-              while (suffix && !visible.endsWith(revisionStart.slice(0, suffix))) suffix--;
-              text = visible.slice(0, visible.length - suffix);
+              text = visiblePiReply(piOutput, true);
             } else text += ev.delta;
             if (!frame) frame = requestAnimationFrame(flush);
           } else if (ev.kind === "activity") {

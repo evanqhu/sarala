@@ -20,7 +20,7 @@ const outdir = path.join(here, ".build", "ai");
 const src = (f) => path.join(here, "..", "src", "ai", f);
 
 await build({
-  entryPoints: ["agents.ts", "document.ts", "proposals.ts", "diff.ts", "prompts.ts", "persist.ts"].map(src),
+  entryPoints: ["agents.ts", "document.ts", "proposals.ts", "diff.ts", "prompts.ts", "persist.ts", "pi.ts"].map(src),
   bundle: true,
   format: "esm",
   platform: "node",
@@ -34,6 +34,7 @@ const proposals = await load("proposals");
 const prompts = await load("prompts");
 const { wordDiff } = await load("diff");
 const persist = await load("persist");
+const pi = await load("pi");
 
 let passed = 0;
 const test = (name, fn) => {
@@ -109,6 +110,20 @@ test("Pi streams text once and hides raw provider errors", () => {
   assert.deepEqual(events.map((e) => e.kind), ["text", "error"]);
   assert.equal(events[0].delta, "Hello");
   assert.ok(!events[1].message.includes("private details"));
+});
+
+test("Pi requires a complete revision or an explicit no-change reply", () => {
+  const summary = "已删除指定图片的所有引用。";
+  const revision = `${summary}\r\n<sarala-revision>\r\n# Chapter\r\n</sarala-revision>`;
+  assert.deepEqual(pi.parsePiReply(revision), { document: "# Chapter", valid: true });
+  assert.equal(pi.visiblePiReply(revision, false), summary);
+  assert.equal(pi.visiblePiReply(`${summary}\n<sarala-rev`, true).trimEnd(), summary);
+  assert.deepEqual(pi.parsePiReply(summary), { document: null, valid: false });
+  assert.deepEqual(pi.parsePiReply(`${summary}\n<sarala-revision>\n# Chapter`), { document: null, valid: false });
+  assert.deepEqual(pi.parsePiReply("<sarala-revision>\n</sarala-revision>"), { document: "", valid: true });
+  const answer = "No matching image.\n<sarala-no-revision>";
+  assert.deepEqual(pi.parsePiReply(answer), { document: null, valid: true });
+  assert.equal(pi.visiblePiReply(answer, true), "No matching image.");
 });
 
 test("createParser picks the right parser", () => {

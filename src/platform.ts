@@ -531,6 +531,47 @@ export async function toggleMaximizeWindow(): Promise<void> {
   await getCurrentWindow().toggleMaximize();
 }
 
+/** Parse a resolved CSS color string (`rgb(...)`, `rgba(...)`, or `#hex`) into
+ *  an opaque RGBA tuple for Tauri's `setBackgroundColor`. */
+function parseOpaqueRgba(color: string): [number, number, number, number] | null {
+  const s = color.trim();
+  const rgb = s.match(/^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)$/i);
+  if (rgb) {
+    if (rgb[4] !== undefined && Number(rgb[4]) === 0) return null;
+    return [
+      Math.max(0, Math.min(255, Math.round(Number(rgb[1])))),
+      Math.max(0, Math.min(255, Math.round(Number(rgb[2])))),
+      Math.max(0, Math.min(255, Math.round(Number(rgb[3])))),
+      255,
+    ];
+  }
+  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const h = hex[1];
+    const full = h.length === 3 ? h[0] + h[0] + h[1] + h[1] + h[2] + h[2] : h;
+    return [
+      parseInt(full.slice(0, 2), 16),
+      parseInt(full.slice(2, 4), 16),
+      parseInt(full.slice(4, 6), 16),
+      255,
+    ];
+  }
+  return null;
+}
+
+/** Keep the native window, WKWebView under-page surface, and OS appearance
+ *  aligned with the active theme so resizing or zooming never flashes white. */
+export async function syncWindowTheme(bgColor: string, dark: boolean): Promise<void> {
+  if (!isTauri) return;
+  const rgba = parseOpaqueRgba(bgColor);
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  const win = getCurrentWebviewWindow();
+  await Promise.all([
+    rgba ? win.setBackgroundColor(rgba).catch(() => {}) : Promise.resolve(),
+    win.setTheme(dark ? "dark" : "light").catch(() => {}),
+  ]);
+}
+
 export async function toggleFullscreen(): Promise<void> {
   if (!isTauri) {
     if (document.fullscreenElement) await document.exitFullscreen();

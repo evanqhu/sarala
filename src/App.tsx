@@ -48,7 +48,7 @@ import {
 } from "./store";
 import {
   isTauri, isWeb, web, isMac, setMenuChecked, setMenuEnabled, confirmDialog, IMAGE_EXTS,
-  onExternalChange, onTreeChange, onTreeTouch, revealWindow,
+  onExternalChange, onTreeChange, onTreeTouch, revealWindow, syncWindowTheme,
 } from "./platform";
 import {
   executeCommand, openFile, openFolder, insertImageFromPath, confirmCloseDirty,
@@ -63,6 +63,7 @@ import { ASSISTANT_MAX_WIDTH, ASSISTANT_RAIL_WIDTH, SIDEBAR_MAX_WIDTH, workspace
 const RECOVERY_ASKED = "sarala.recoveryAsked";
 
 export default function App() {
+  let appEl!: HTMLDivElement;
   let editorEl: HTMLDivElement | undefined;
   let workspaceEl!: HTMLDivElement;
   let sidebarToggle!: HTMLButtonElement;
@@ -380,6 +381,25 @@ export default function App() {
     el.textContent = base16ToCss(scheme);
   });
 
+  // Sync the document root canvas and native macOS/Tauri window+webview
+  // background with the active theme so resizing/zooming never flashes white.
+  createEffect(() => {
+    void theme();
+    void customScheme();
+    if (!appEl) return;
+    const style = getComputedStyle(appEl);
+    const bg = style.getPropertyValue("--bg-page").trim()
+      || style.getPropertyValue("--bg").trim()
+      || style.backgroundColor;
+    const dark = style.getPropertyValue("--mermaid-theme").trim() === "dark";
+    if (bg) {
+      document.documentElement.style.backgroundColor = bg;
+      document.body.style.backgroundColor = bg;
+    }
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    void syncWindowTheme(bg, dark);
+  });
+
   createEffect(() => {
     const id = activeTabId();
     const view = untrack(currentTabView);
@@ -475,6 +495,7 @@ export default function App() {
 
   return (
     <div
+      ref={appEl}
       class="app"
       data-theme={theme()}
       classList={{ "focus-mode": focusMode(), "tables-full": tableFullWidth(), "is-tauri": isTauri, "is-web": isWeb, "is-mac": isMac }}
